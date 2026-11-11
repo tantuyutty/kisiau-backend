@@ -1,0 +1,12 @@
+{
+    "mcpServers": {
+        "laravel-boost": {
+            "command": "wsl.exe",
+            "args": [
+                "/home/tantuyu/.local/share/mise/installs/php/8.5.12/bin/php",
+                "/home/tantuyu/dev/example-app/artisan",
+                "boost:mcp"
+            ]
+        }
+    }
+}
