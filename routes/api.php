@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\TransactionController;
 use Illuminate\Http\Request;
@@ -18,6 +19,11 @@ Route::prefix('v1')->group(function () {
         Route::post('login', 'login')->middleware('throttle:login');
         Route::post('register', 'register')->middleware('throttle:register');
         Route::post('logout', 'logout')->middleware('auth:sanctum');
+    });
+
+    Route::controller(AccountController::class)->middleware('auth:sanctum')->group(function () {
+        Route::get('accounts', 'index');
+        Route::post('accounts', 'store');
     });
 
     Route::controller(TransactionController::class)->group(function () {

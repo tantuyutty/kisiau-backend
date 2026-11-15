@@ -4,7 +4,8 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-return new class extends Migration {
+return new class extends Migration
+{
     /**
      * Run the migrations.
      */
@@ -15,9 +16,14 @@ return new class extends Migration {
             $table->timestamps();
             $table->string('title')->nullable();
             $table->string('description')->nullable();
-            $table->decimal('amout', 15, 2);
+            $table->decimal('amount', 15, 2);
             $table->string('type');
-            $table->foreignId('user_id')->constrained();
+            $table->string('category')->nullable();
+            $table->timestampTz('occurred_at');
+            $table->foreignId('account_id')->constrained()->restrictOnDelete();
+            $table->foreignId('destination_account_id')->nullable()->constrained('accounts')->restrictOnDelete();
+            $table->index(['account_id', 'type']);
+            $table->index(['destination_account_id', 'type']);
         });
     }
 

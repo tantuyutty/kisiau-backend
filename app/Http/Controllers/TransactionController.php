@@ -3,8 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Transaction;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
@@ -13,8 +16,22 @@ class TransactionController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'account_id' => ['nullable', 'integer'],
+        ]);
+
+        $accountId = isset($validated['account_id'])
+            ? $request->user()->accounts()->findOrFail($validated['account_id'])->id
+            : null;
+
         $transactions = Transaction::query()
-            ->where('user_id', $request->user()->id)
+            ->whereHas('account', fn (Builder $accounts) => $accounts->whereBelongsTo($request->user()))
+            ->when($accountId !== null, fn (Builder $transactions) => $transactions
+                ->where(fn (Builder $accounts) => $accounts
+                    ->where('account_id', $accountId)
+                    ->orWhere('destination_account_id', $accountId)))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
             ->get();
 
         return response()->json($transactions);
@@ -26,21 +43,35 @@ class TransactionController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'account_id' => ['required', 'integer'],
+            'destination_account_id' => ['required_if:type,transfer', 'prohibited_unless:type,transfer', 'nullable', 'integer', 'different:account_id'],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
-            'amout' => ['required', 'numeric', 'decimal:0,2', 'between:-9999999999999.99,9999999999999.99'],
-            'type' => ['required', 'string', 'max:255'],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999999.99'],
+            'type' => ['required', Rule::in(['income', 'expense', 'transfer'])],
+            'category' => ['required_unless:type,transfer', 'nullable', 'string', 'max:255'],
+            'occurred_at' => ['required', 'date'],
         ]);
 
-        $transaction = new Transaction;
-        $transaction->title = $validated['title'] ?? null;
-        $transaction->description = $validated['description'] ?? null;
-        $transaction->amout = $validated['amout'];
-        $transaction->type = $validated['type'];
-        $transaction->user_id = $request->user()->id;
-        $transaction->save();
+        $account = $request->user()->accounts()
+            ->whereNull('archived_at')
+            ->findOrFail($validated['account_id']);
 
-        return response()->json($transaction, 201);
+        if ($validated['type'] === 'transfer') {
+            $destination = $request->user()->accounts()
+                ->whereNull('archived_at')
+                ->findOrFail($validated['destination_account_id']);
+
+            if ($destination->currency !== $account->currency) {
+                throw ValidationException::withMessages([
+                    'destination_account_id' => 'Transfer accounts must use the same currency.',
+                ]);
+            }
+        }
+
+        $transaction = $account->transactions()->create($validated);
+
+        return response()->json($transaction->fresh(), 201);
     }
 
     /**
