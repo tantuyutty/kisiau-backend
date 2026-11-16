@@ -15,7 +15,6 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained()->restrictOnDelete();
             $table->string('name');
-            $table->string('type');
             $table->char('currency', 3);
             $table->decimal('opening_balance', 15, 2)->default(0);
             $table->timestamp('archived_at')->nullable();
