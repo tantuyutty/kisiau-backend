@@ -14,6 +14,8 @@ Apply the pending account and transaction migrations:
 php artisan migrate --no-interaction
 ```
 
+The account type removal migration permanently deletes existing account type values. Rolling it back restores a nullable column, not the previous classifications.
+
 All endpoints below require authentication through Sanctum.
 
 | Method | Path | Behavior |
@@ -28,13 +30,12 @@ Create an account:
 ```json
 {
     "name": "現金",
-    "type": "cash",
     "currency": "TWD",
     "opening_balance": "100.00"
 }
 ```
 
-Account types are `cash`, `bank`, and `credit_card`. Currency is an uppercase three-letter code. Opening balance defaults to zero and may be negative. Monetary response values are decimal strings with two fractional digits.
+Accounts are user-named containers; no account type is required, stored, or returned. Currency is an uppercase three-letter code. Opening balance defaults to zero and may be negative. Monetary response values are decimal strings with two fractional digits.
 
 Record an expense:
 

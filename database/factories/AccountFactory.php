@@ -21,7 +21,6 @@ class AccountFactory extends Factory
         return [
             'user_id' => User::factory(),
             'name' => fake()->word(),
-            'type' => 'cash',
             'currency' => 'TWD',
             'opening_balance' => '0.00',
         ];

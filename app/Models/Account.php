@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Expression;
 
 #[Appends(['balance'])]
-#[Fillable(['name', 'type', 'currency', 'opening_balance'])]
+#[Fillable(['name', 'currency', 'opening_balance'])]
 #[Hidden(['income_cents', 'outgoing_cents', 'incoming_cents'])]
 class Account extends Model
 {

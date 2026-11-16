@@ -15,7 +15,7 @@ class AccountSeeder extends Seeder
         User::query()->each(function (User $user): void {
             $user->accounts()->firstOrCreate(
                 ['name' => '現金'],
-                ['type' => 'cash', 'currency' => 'TWD', 'opening_balance' => '0.00'],
+                ['currency' => 'TWD', 'opening_balance' => '0.00'],
             );
         });
     }

@@ -12,8 +12,7 @@ test('creates an account for the signed-in user with a negative opening balance'
     $otherUser = User::factory()->create();
 
     $response = $this->actingAs($user)->postJson('/api/v1/accounts', [
-        'name' => '信用卡',
-        'type' => 'credit_card',
+        'name' => '旅遊基金',
         'currency' => 'TWD',
         'opening_balance' => '-125.50',
         'user_id' => $otherUser->id,
@@ -21,36 +20,34 @@ test('creates an account for the signed-in user with a negative opening balance'
     ]);
 
     $response->assertCreated()->assertJsonPaths([
-        'name' => '信用卡',
-        'type' => 'credit_card',
+        'name' => '旅遊基金',
         'currency' => 'TWD',
         'opening_balance' => '-125.50',
         'balance' => '-125.50',
         'user_id' => $user->id,
-    ]);
+    ])->assertJsonMissingPath('type');
     $this->assertDatabaseHas('accounts', [
         'id' => $response->json('id'),
-        'name' => '信用卡',
-        'type' => 'credit_card',
+        'name' => '旅遊基金',
         'currency' => 'TWD',
         'opening_balance' => '-125.50',
         'user_id' => $user->id,
     ]);
 });
 
-test('creates an account with zero opening balance when omitted', function () {
+test('ignores account type and creates an account with zero opening balance when omitted', function () {
     $user = User::factory()->create();
 
     $response = $this->actingAs($user)->postJson('/api/v1/accounts', [
         'name' => '現金',
-        'type' => 'cash',
+        'type' => 'custom-container',
         'currency' => 'TWD',
     ]);
 
     $response->assertCreated()->assertJsonPaths([
         'opening_balance' => '0.00',
         'balance' => '0.00',
-    ]);
+    ])->assertJsonMissingPath('type');
     $this->assertDatabaseHas('accounts', [
         'id' => $response->json('id'),
         'user_id' => $user->id,
@@ -78,7 +75,7 @@ test('lists only owned accounts with balances including income expenses and both
         '1.id' => $destination->id,
         '1.opening_balance' => '-20.02',
         '1.balance' => '59.12',
-    ]);
+    ])->assertJsonMissingPaths(['0.type', '1.type']);
 });
 
 test('retains cents when large transaction totals cancel each other', function () {
@@ -97,16 +94,14 @@ test('returns 422 without creating an account when input is invalid', function (
 
     $response = $this->actingAs($user)->postJson('/api/v1/accounts', array_replace([
         'name' => '現金',
-        'type' => 'cash',
         'currency' => 'TWD',
     ], $attributes));
 
     $response->assertUnprocessable()->assertJsonValidationErrors($errors);
     $this->assertDatabaseEmpty('accounts');
 })->with([
-    'missing required values' => [['name' => null, 'type' => null, 'currency' => null], ['name', 'type', 'currency']],
+    'missing required values' => [['name' => null, 'currency' => null], ['name', 'currency']],
     'name exceeds column length' => [['name' => str_repeat('a', 256)], ['name']],
-    'unknown account type' => [['type' => 'unknown'], ['type']],
     'invalid currency' => [['currency' => 'US'], ['currency']],
     'lowercase currency' => [['currency' => 'usd'], ['currency']],
     'null opening balance' => [['opening_balance' => null], ['opening_balance']],
@@ -119,7 +114,6 @@ test('returns 422 without creating an account when input is invalid', function (
 test('returns 401 without creating an account for a guest', function () {
     $response = $this->postJson('/api/v1/accounts', [
         'name' => '現金',
-        'type' => 'cash',
         'currency' => 'TWD',
     ]);
 
