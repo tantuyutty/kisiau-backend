@@ -7,7 +7,7 @@ use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 
 uses(LazilyRefreshDatabase::class);
 
-test('creates an expense for the signed-in user account despite a supplied owner', function () {
+test('creates an expense for the signed-in user account despite a supplied owner', function (string $amount, string $balance) {
     $user = User::factory()->create();
     $otherUser = User::factory()->create();
     $account = Account::factory()->for($user)->create(['opening_balance' => '100.00']);
@@ -16,8 +16,7 @@ test('creates an expense for the signed-in user account despite a supplied owner
         'account_id' => $account->id,
         'title' => '午餐',
         'description' => '便當',
-        'amount' => '125.50',
-        'type' => 'expense',
+        'amount' => $amount,
         'category' => 'food',
         'occurred_at' => '2026-11-13 12:00:00',
         'user_id' => $otherUser->id,
@@ -28,7 +27,7 @@ test('creates an expense for the signed-in user account despite a supplied owner
         'destination_account_id' => null,
         'title' => '午餐',
         'description' => '便當',
-        'amount' => '125.50',
+        'amount' => $amount,
         'type' => 'expense',
         'category' => 'food',
         'occurred_at' => '2026-11-13T12:00:00.000000Z',
@@ -39,13 +38,16 @@ test('creates an expense for the signed-in user account despite a supplied owner
         'destination_account_id' => null,
         'title' => '午餐',
         'description' => '便當',
-        'amount' => '125.50',
-        'type' => 'expense',
+        'amount' => $amount,
         'category' => 'food',
         'occurred_at' => '2026-11-13 12:00:00',
     ]);
-    expect($account->fresh()->balance)->toBe('-25.50');
-});
+    expect($account->fresh()->balance)->toBe($balance);
+})->with([
+    'negative amount' => ['-125.50', '-25.50'],
+    'negative cent' => ['-0.01', '99.99'],
+    'minimum amount' => ['-9999999999999.99', '-9999999999899.99'],
+]);
 
 test('creates income without optional fields and adds it to the account balance', function (string $amount) {
     $user = User::factory()->create();
@@ -54,7 +56,6 @@ test('creates income without optional fields and adds it to the account balance'
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $account->id,
         'amount' => $amount,
-        'type' => 'income',
         'category' => 'salary',
         'occurred_at' => '2026-11-13 12:00:00',
     ]);
@@ -71,21 +72,20 @@ test('creates income without optional fields and adds it to the account balance'
         'id' => $response->json('id'),
         'account_id' => $account->id,
         'amount' => $amount,
-        'type' => 'income',
         'category' => 'salary',
     ]);
     expect($account->fresh()->balance)->toBe($amount);
 })->with([
     'one cent' => ['0.01'],
     'positive amount' => ['25.50'],
+    'maximum amount' => ['9999999999999.99'],
 ]);
 
 test('returns 401 without creating a transaction for a guest', function () {
     $response = $this->postJson('/api/v1/transactions', [
         'account_id' => 1,
-        'amount' => '125.50',
-        'type' => 'expense',
         'category' => 'food',
+        'amount' => '-125.50',
         'occurred_at' => '2026-11-13 12:00:00',
     ]);
 
@@ -99,8 +99,7 @@ test('returns 422 without creating a transaction when input is invalid', functio
 
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $account->id,
-        'amount' => '125.50',
-        'type' => 'expense',
+        'amount' => '-125.50',
         'category' => 'food',
         'occurred_at' => '2026-11-13 12:00:00',
     ], $attributes));
@@ -110,25 +109,24 @@ test('returns 422 without creating a transaction when input is invalid', functio
     expect($account->fresh()->balance)->toBe('0.00');
 })->with([
     'missing required values' => [
-        ['account_id' => null, 'amount' => null, 'type' => null, 'category' => null, 'occurred_at' => null],
-        ['account_id', 'amount', 'type', 'category', 'occurred_at'],
+        ['account_id' => null, 'amount' => null, 'category' => null, 'occurred_at' => null],
+        ['account_id', 'amount', 'category', 'occurred_at'],
     ],
     'non-integer account' => [['account_id' => 'invalid'], ['account_id']],
     'non-numeric amount' => [['amount' => 'invalid'], ['amount']],
     'zero amount' => [['amount' => '0'], ['amount']],
-    'negative amount' => [['amount' => '-25.50'], ['amount']],
+    'decimal zero amount' => [['amount' => '0.00'], ['amount']],
+    'negative zero amount' => [['amount' => '-0.00'], ['amount']],
     'excess decimal places' => [['amount' => '12.345'], ['amount']],
     'amount above decimal capacity' => [['amount' => '10000000000000.00'], ['amount']],
     'amount below decimal capacity' => [['amount' => '-10000000000000.00'], ['amount']],
     'title exceeds column length' => [['title' => str_repeat('a', 256)], ['title']],
     'description exceeds column length' => [['description' => str_repeat('a', 256)], ['description']],
-    'type exceeds column length' => [['type' => str_repeat('a', 256)], ['type']],
-    'unknown type' => [['type' => 'refund'], ['type']],
+    'non-integer destination' => [['destination_account_id' => 'invalid'], ['destination_account_id']],
     'invalid occurrence date' => [['occurred_at' => 'not-a-date'], ['occurred_at']],
     'category exceeds column length' => [['category' => str_repeat('a', 256)], ['category']],
-    'transfer without destination' => [['type' => 'transfer'], ['destination_account_id']],
-    'expense with destination' => [['destination_account_id' => 123], ['destination_account_id']],
-    'income with destination' => [['type' => 'income', 'destination_account_id' => 123], ['destination_account_id']],
+    'missing category without destination' => [['destination_account_id' => null, 'category' => null], ['category']],
+    'positive transfer amount' => [['amount' => '25.50', 'destination_account_id' => 123], ['amount']],
 ]);
 
 test('transfers once between two accounts even when the source balance becomes negative', function () {
@@ -139,24 +137,22 @@ test('transfers once between two accounts even when the source balance becomes n
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '150.25',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-150.25',
     ]);
 
     $response->assertCreated()->assertJsonPaths([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
         'type' => 'transfer',
-        'amount' => '150.25',
         'category' => null,
+        'amount' => '-150.25',
     ]);
     $this->assertDatabaseHas('transactions', [
         'id' => $response->json('id'),
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '150.25',
+        'amount' => '-150.25',
     ]);
     $this->assertDatabaseCount('transactions', 1);
     expect($source->fresh()->balance)->toBe('-50.25');
@@ -172,9 +168,8 @@ test('returns 404 without writing either side when a transfer account belongs to
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '10.00',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-10.00',
     ], [$field => $foreignAccount->id]));
 
     $response->assertNotFound();
@@ -193,9 +188,8 @@ test('returns 404 without creating a transfer through an archived account', func
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '10.00',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-10.00',
     ], [$field => $archived->id]));
 
     $response->assertNotFound();
@@ -210,9 +204,8 @@ test('returns 404 without creating a transfer through a missing account', functi
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '10.00',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-10.00',
     ], [$field => 999999]));
 
     $response->assertNotFound();
@@ -226,9 +219,8 @@ test('returns 422 without creating a transfer to the same account', function () 
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $account->id,
         'destination_account_id' => $account->id,
-        'type' => 'transfer',
-        'amount' => '10.00',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-10.00',
     ]);
 
     $response->assertUnprocessable()->assertJsonValidationErrors('destination_account_id');
@@ -243,9 +235,8 @@ test('returns 422 without moving funds between different currencies', function (
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'type' => 'transfer',
-        'amount' => '10.00',
         'occurred_at' => '2026-11-13 12:00:00',
+        'amount' => '-10.00',
     ]);
 
     $response->assertUnprocessable()->assertJsonValidationErrors('destination_account_id');

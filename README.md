@@ -16,6 +16,8 @@ php artisan migrate --no-interaction
 
 The account type removal migration permanently deletes existing account type values. Rolling it back restores a nullable column, not the previous classifications.
 
+The initial transaction migration uses signed amounts and has no `type` column. Existing databases with that legacy column are upgraded by `2026_11_16_193603_remove_legacy_type_from_transactions_table.php` when running `php artisan migrate --no-interaction`. It replaces the legacy compound indexes with account indexes and drops only `type`, preserving transaction rows, amounts, accounts and users. Fresh databases skip the column removal. Rolling back restores a nullable column, not its old classifications or compound indexes. Do not use `migrate:fresh` to perform this upgrade: it deletes all existing data.
+
 All endpoints below require authentication through Sanctum.
 
 | Method | Path | Behavior |
@@ -42,15 +44,14 @@ Record an expense:
 ```json
 {
     "account_id": 1,
-    "type": "expense",
-    "amount": "125.50",
+    "amount": "-125.50",
     "category": "food",
     "title": "午餐",
     "occurred_at": "2026-11-13T12:00:00Z"
 }
 ```
 
-For income, use `type: "income"`; the amount is added instead of subtracted. Amounts must be positive and have at most two decimal places. Category is required for income and expenses. Title and description are optional. `occurred_at` must be a valid date and is returned as a UTC ISO 8601 timestamp.
+Without a destination account, positive amounts are income and negative amounts are expenses. Amounts must be nonzero and have at most two decimal places. Category is required for income and expenses. Title and description are optional. `occurred_at` must be a valid date and is returned as a UTC ISO 8601 timestamp. `type` is derived for responses (`income`, `expense`, or `transfer`), not accepted as a classification input or stored.
 
 Record a transfer:
 
@@ -58,18 +59,17 @@ Record a transfer:
 {
     "account_id": 1,
     "destination_account_id": 2,
-    "type": "transfer",
-    "amount": "150.25",
+    "amount": "-150.25",
     "occurred_at": "2026-11-13T12:00:00Z"
 }
 ```
 
-A transfer is one transaction: it subtracts from `account_id` and adds to `destination_account_id`. Both accounts must belong to the signed-in user, be different, be unarchived, and use the same currency. Category is optional for transfers. Destination account is not allowed for income or expenses. Insufficient balances do not block transactions.
+A destination account identifies a transfer. Its amount must be negative: one transaction debits `account_id` and credits `destination_account_id` with the opposite amount. Both accounts must belong to the signed-in user, be different, be unarchived, and use the same currency. Category is optional for transfers. Insufficient balances do not block transactions.
 
 Balances are calculated, not separately stored:
 
 ```text
-balance = opening balance + income - expenses - outgoing transfers + incoming transfers
+balance = opening balance + sum(source account amounts) - sum(incoming transfer amounts)
 ```
 
 Transactions belong to accounts rather than storing a redundant `user_id`. Client-supplied owner and balance fields cannot override ownership or the calculated balance. Missing, foreign, or archived accounts return 404 when recording a transaction; invalid input and cross-currency transfers return 422.

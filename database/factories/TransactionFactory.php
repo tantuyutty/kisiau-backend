@@ -23,8 +23,7 @@ class TransactionFactory extends Factory
             'destination_account_id' => null,
             'title' => null,
             'description' => null,
-            'amount' => '100.00',
-            'type' => 'expense',
+            'amount' => '-100.00',
             'category' => 'food',
             'occurred_at' => '2026-11-13 12:00:00',
         ];
@@ -33,7 +32,7 @@ class TransactionFactory extends Factory
     public function income(): static
     {
         return $this->state(fn (array $attributes) => [
-            'type' => 'income',
+            'amount' => '100.00',
             'category' => 'salary',
         ]);
     }
@@ -41,7 +40,7 @@ class TransactionFactory extends Factory
     public function transferTo(Account $destination): static
     {
         return $this->state(fn (array $attributes) => [
-            'type' => 'transfer',
+            'amount' => '-100.00',
             'destination_account_id' => $destination->id,
             'category' => null,
         ]);

@@ -17,13 +17,12 @@ return new class extends Migration
             $table->string('title')->nullable();
             $table->string('description')->nullable();
             $table->decimal('amount', 15, 2);
-            $table->string('type');
             $table->string('category')->nullable();
             $table->timestampTz('occurred_at');
             $table->foreignId('account_id')->constrained()->restrictOnDelete();
             $table->foreignId('destination_account_id')->nullable()->constrained('accounts')->restrictOnDelete();
-            $table->index(['account_id', 'type']);
-            $table->index(['destination_account_id', 'type']);
+            $table->index('account_id');
+            $table->index('destination_account_id');
         });
     }
 

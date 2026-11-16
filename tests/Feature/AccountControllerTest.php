@@ -61,9 +61,9 @@ test('lists only owned accounts with balances including income expenses and both
     $destination = Account::factory()->for($user)->create(['opening_balance' => '-20.02']);
     Transaction::factory()->for($source, 'account')->income()->create(['amount' => '0.10']);
     Transaction::factory()->for($source, 'account')->income()->create(['amount' => '0.20']);
-    Transaction::factory()->for($source, 'account')->create(['amount' => '30.00']);
-    Transaction::factory()->for($source, 'account')->transferTo($destination)->create(['amount' => '80.15']);
-    Transaction::factory()->for($destination, 'account')->transferTo($source)->create(['amount' => '1.01']);
+    Transaction::factory()->for($source, 'account')->create(['amount' => '-30.00']);
+    Transaction::factory()->for($source, 'account')->transferTo($destination)->create(['amount' => '-80.15']);
+    Transaction::factory()->for($destination, 'account')->transferTo($source)->create(['amount' => '-1.01']);
     Account::factory()->create(['opening_balance' => '9999.00']);
 
     $response = $this->actingAs($user)->getJson('/api/v1/accounts');
@@ -82,7 +82,7 @@ test('retains cents when large transaction totals cancel each other', function (
     $user = User::factory()->create();
     $account = Account::factory()->for($user)->create(['opening_balance' => '-0.01']);
     Transaction::factory()->for($account)->income()->count(10)->create(['amount' => '9999999999999.99']);
-    Transaction::factory()->for($account)->count(10)->create(['amount' => '9999999999999.98']);
+    Transaction::factory()->for($account)->count(10)->create(['amount' => '-9999999999999.98']);
 
     $response = $this->actingAs($user)->getJson('/api/v1/accounts');
 

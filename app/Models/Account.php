@@ -18,7 +18,7 @@ use Illuminate\Database\Query\Expression;
 
 #[Appends(['balance'])]
 #[Fillable(['name', 'currency', 'opening_balance'])]
-#[Hidden(['income_cents', 'outgoing_cents', 'incoming_cents'])]
+#[Hidden(['transaction_cents', 'incoming_cents'])]
 class Account extends Model
 {
     /** @use HasFactory<AccountFactory> */
@@ -36,8 +36,7 @@ class Account extends Model
 
     public function incomingTransfers(): HasMany
     {
-        return $this->hasMany(Transaction::class, 'destination_account_id')
-            ->where('type', 'transfer');
+        return $this->hasMany(Transaction::class, 'destination_account_id');
     }
 
     /**
@@ -54,8 +53,7 @@ class Account extends Model
         $cents = new Expression("CAST(ROUND(amount * 100) AS {$integerType})");
 
         $query->withSum([
-            'transactions as income_cents' => fn (Builder $transactions) => $transactions->where('type', 'income'),
-            'transactions as outgoing_cents' => fn (Builder $transactions) => $transactions->whereIn('type', ['expense', 'transfer']),
+            'transactions as transaction_cents',
             'incomingTransfers as incoming_cents',
         ], $cents);
     }
@@ -64,13 +62,12 @@ class Account extends Model
     {
         return Attribute::make(
             get: function (): string {
-                $account = array_key_exists('income_cents', $this->getAttributes())
+                $account = array_key_exists('transaction_cents', $this->getAttributes())
                     ? $this
                     : self::query()->withBalance()->findOrFail($this->getKey());
 
-                return (string) BigDecimal::of($account->income_cents ?? 0)
-                    ->plus($account->incoming_cents ?? 0)
-                    ->minus($account->outgoing_cents ?? 0)
+                return (string) BigDecimal::of($account->transaction_cents ?? 0)
+                    ->minus($account->incoming_cents ?? 0)
                     ->dividedBy(100, 2)
                     ->plus($account->opening_balance);
             },

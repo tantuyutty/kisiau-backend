@@ -44,20 +44,31 @@ class TransactionController extends Controller
     {
         $validated = $request->validate([
             'account_id' => ['required', 'integer'],
-            'destination_account_id' => ['required_if:type,transfer', 'prohibited_unless:type,transfer', 'nullable', 'integer', 'different:account_id'],
+            'destination_account_id' => ['nullable', 'integer', 'different:account_id'],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
-            'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:9999999999999.99'],
-            'type' => ['required', Rule::in(['income', 'expense', 'transfer'])],
-            'category' => ['required_unless:type,transfer', 'nullable', 'string', 'max:255'],
+            'amount' => [
+                'required',
+                'numeric',
+                'decimal:0,2',
+                'between:-9999999999999.99,9999999999999.99',
+                Rule::when($request->filled('destination_account_id'), ['lt:0']),
+            ],
+            'category' => ['required_without:destination_account_id', 'nullable', 'string', 'max:255'],
             'occurred_at' => ['required', 'date'],
         ]);
+
+        if ($validated['amount'] == 0) {
+            throw ValidationException::withMessages([
+                'amount' => 'The amount field must not be zero.',
+            ]);
+        }
 
         $account = $request->user()->accounts()
             ->whereNull('archived_at')
             ->findOrFail($validated['account_id']);
 
-        if ($validated['type'] === 'transfer') {
+        if (isset($validated['destination_account_id'])) {
             $destination = $request->user()->accounts()
                 ->whereNull('archived_at')
                 ->findOrFail($validated['destination_account_id']);
