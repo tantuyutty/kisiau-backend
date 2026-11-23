@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
 {
@@ -37,7 +38,19 @@ class AuthController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        $user = User::create($validated);
+        $user = DB::transaction(function () use ($validated): User {
+            $user = User::create($validated);
+            $account = $user->accounts()->create([
+                'name' => '預設',
+                'currency' => 'TWD',
+                'opening_balance' => '0.00',
+            ]);
+
+            $user->default_account_id = $account->id;
+            $user->save();
+
+            return $user;
+        });
 
         return response()->json([
             'user' => $user,

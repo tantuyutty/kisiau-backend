@@ -8,7 +8,7 @@ composer install
 
 ## Accounts and transactions
 
-Apply the pending account and transaction migrations:
+Apply pending migrations, including `users.default_account_id`:
 
 ```bash
 php artisan migrate --no-interaction
@@ -17,6 +17,8 @@ php artisan migrate --no-interaction
 The account type removal migration permanently deletes existing account type values. Rolling it back restores a nullable column, not the previous classifications.
 
 The initial transaction migration uses signed amounts and has no `type` column. Existing databases with that legacy column are upgraded by `2026_11_16_193603_remove_legacy_type_from_transactions_table.php` when running `php artisan migrate --no-interaction`. It replaces the legacy compound indexes with account indexes and drops only `type`, preserving transaction rows, amounts, accounts and users. Fresh databases skip the column removal. Rolling back restores a nullable column, not its old classifications or compound indexes. Do not use `migrate:fresh` to perform this upgrade: it deletes all existing data.
+
+`POST /api/v1/auth/register` creates the user and an owned, active account named `預設` in the same database transaction. The account starts with TWD `0.00`; its ID is stored as `users.default_account_id` and returned in the registration user payload and `GET /api/user`. The migration leaves existing users' default account unset and creates no accounts for them.
 
 All endpoints below require authentication through Sanctum.
 
