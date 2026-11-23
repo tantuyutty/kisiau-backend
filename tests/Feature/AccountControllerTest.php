@@ -15,6 +15,7 @@ test('creates an account for the signed-in user with a negative opening balance'
         'name' => '旅遊基金',
         'currency' => 'TWD',
         'opening_balance' => '-125.50',
+        'display_decimal_places' => 1,
         'user_id' => $otherUser->id,
         'balance' => '99999.00',
     ]);
@@ -25,12 +26,14 @@ test('creates an account for the signed-in user with a negative opening balance'
         'opening_balance' => '-125.50',
         'balance' => '-125.50',
         'user_id' => $user->id,
+        'display_decimal_places' => 1,
     ])->assertJsonMissingPath('type');
     $this->assertDatabaseHas('accounts', [
         'id' => $response->json('id'),
         'name' => '旅遊基金',
         'currency' => 'TWD',
         'opening_balance' => '-125.50',
+        'display_decimal_places' => 1,
         'user_id' => $user->id,
     ]);
 });
@@ -47,6 +50,7 @@ test('ignores account type and creates an account with zero opening balance when
     $response->assertCreated()->assertJsonPaths([
         'opening_balance' => '0.00',
         'balance' => '0.00',
+        'display_decimal_places' => 2,
     ])->assertJsonMissingPath('type');
     $this->assertDatabaseHas('accounts', [
         'id' => $response->json('id'),
@@ -109,6 +113,7 @@ test('returns 422 without creating an account when input is invalid', function (
     'excess decimal places' => [['opening_balance' => '0.001'], ['opening_balance']],
     'opening balance above capacity' => [['opening_balance' => '10000000000000.00'], ['opening_balance']],
     'opening balance below capacity' => [['opening_balance' => '-10000000000000.00'], ['opening_balance']],
+    'invalid display precision' => [['display_decimal_places' => 3], ['display_decimal_places']],
 ]);
 
 test('returns 401 without creating an account for a guest', function () {
@@ -125,4 +130,58 @@ test('returns 401 instead of listing accounts for a guest', function () {
     $response = $this->getJson('/api/v1/accounts');
 
     $response->assertUnauthorized();
+});
+
+test('updates display precision without changing account details or balance precision', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create(['opening_balance' => '12.34']);
+    Transaction::factory()->for($account)->income()->create(['amount' => '0.01']);
+
+    $response = $this->actingAs($user)->patchJson("/api/v1/accounts/{$account->id}", [
+        'display_decimal_places' => 0,
+        'opening_balance' => '999.99',
+    ]);
+
+    $response->assertOk()->assertJsonPaths([
+        'display_decimal_places' => 0,
+        'opening_balance' => '12.34',
+        'balance' => '12.35',
+    ]);
+    $this->getJson('/api/v1/accounts')->assertOk()->assertJsonPath('0.display_decimal_places', 0);
+});
+
+test('returns 422 without changing display precision for invalid input', function (array $payload) {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create();
+
+    $this->actingAs($user)->patchJson("/api/v1/accounts/{$account->id}", $payload)
+        ->assertUnprocessable()->assertJsonValidationErrors('display_decimal_places');
+
+    $this->assertDatabaseHas('accounts', ['id' => $account->id, 'display_decimal_places' => 2]);
+})->with([
+    'missing' => [[]],
+    'null' => [['display_decimal_places' => null]],
+    'negative' => [['display_decimal_places' => -1]],
+    'above maximum' => [['display_decimal_places' => 3]],
+    'fractional' => [['display_decimal_places' => 1.5]],
+    'string' => [['display_decimal_places' => '1']],
+]);
+
+test('returns 404 without updating another user’s account', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->create();
+
+    $this->actingAs($user)->patchJson("/api/v1/accounts/{$account->id}", ['display_decimal_places' => 0])
+        ->assertNotFound();
+
+    $this->assertDatabaseHas('accounts', ['id' => $account->id, 'display_decimal_places' => 2]);
+});
+
+test('returns 401 without updating an account for a guest', function () {
+    $account = Account::factory()->create();
+
+    $this->patchJson("/api/v1/accounts/{$account->id}", ['display_decimal_places' => 0])
+        ->assertUnauthorized();
+
+    $this->assertDatabaseHas('accounts', ['id' => $account->id, 'display_decimal_places' => 2]);
 });

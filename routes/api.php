@@ -3,6 +3,7 @@
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\TransactionController;
+use App\Http\Controllers\UpdateDefaultAccountController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -24,7 +25,10 @@ Route::prefix('v1')->group(function () {
     Route::controller(AccountController::class)->middleware('auth:sanctum')->group(function () {
         Route::get('accounts', 'index');
         Route::post('accounts', 'store');
+        Route::patch('accounts/{account}', 'update')->whereNumber('account');
     });
+
+    Route::patch('user/default-account', UpdateDefaultAccountController::class)->middleware('auth:sanctum');
 
     Route::controller(TransactionController::class)->group(function () {
         Route::get('transactions', 'index')->middleware('auth:sanctum');

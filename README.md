@@ -8,7 +8,7 @@ composer install
 
 ## Accounts and transactions
 
-Apply pending migrations, including `users.default_account_id`:
+Apply pending migrations, including `users.default_account_id` and `accounts.display_decimal_places`:
 
 ```bash
 php artisan migrate --no-interaction
@@ -26,6 +26,9 @@ All endpoints below require authentication through Sanctum.
 | --- | --- | --- |
 | POST | `/api/v1/accounts` | Create an account owned by the signed-in user |
 | GET | `/api/v1/accounts` | List owned accounts with calculated balances |
+| PATCH | `/api/v1/accounts/{account}` | Change an owned account’s display precision |
+| GET | `/api/user` | Return the signed-in user, including `default_account_id` |
+| PATCH | `/api/v1/user/default-account` | Set or clear the signed-in user’s default account |
 | POST | `/api/v1/transactions` | Record income, an expense, or a transfer |
 | GET | `/api/v1/transactions` | List transactions belonging to owned accounts |
 
@@ -35,11 +38,16 @@ Create an account:
 {
     "name": "現金",
     "currency": "TWD",
-    "opening_balance": "100.00"
+    "opening_balance": "100.00",
+    "display_decimal_places": 0
 }
 ```
 
 Accounts are user-named containers; no account type is required, stored, or returned. Currency is an uppercase three-letter code. Opening balance defaults to zero and may be negative. Monetary response values are decimal strings with two fractional digits.
+
+`display_decimal_places` is a display preference, not a rounding rule for stored amounts or API balances. It accepts a JSON integer from `0` to `2` and defaults to `2` for existing and new accounts. Create and list responses include it. To update it, send `{"display_decimal_places": 1}` to `PATCH /api/v1/accounts/{account}`; the response is the updated account. Missing or foreign accounts return `404`.
+
+To set the default account, send `{"default_account_id": 1}` to `PATCH /api/v1/user/default-account`. The account must belong to the signed-in user and be unarchived; missing, foreign, or archived accounts return `404`. Send `{"default_account_id": null}` to clear the preference. A successful update returns `200` with the resulting `default_account_id`. Transactions still require an explicit `account_id`.
 
 Record an expense:
 
