@@ -2,8 +2,24 @@
 
 ## Development
 
-```
+Development uses PostgreSQL 18 and the PHP `pdo_pgsql` extension. For a fresh local setup, create `.env` from `.env.example` and set `DB_PASSWORD` to a generated password (for example, `openssl rand -hex 32`) before starting PostgreSQL. Keep the existing `APP_KEY` when switching an existing installation.
+
+```bash
 composer install
+php artisan key:generate --no-interaction
+docker compose up -d --wait postgres
+php artisan migrate --no-interaction
+```
+
+The container listens only on `127.0.0.1`, stores data in the `postgres-data` volume, and uses the `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` settings from `.env`. Set `DB_PORT` if port `5432` is occupied. Changing these credentials in `.env` does not change an already initialized PostgreSQL volume. For an existing PostgreSQL server, configure its connection details in `.env` instead of starting the container. Laravel uses UTC for the connection.
+
+Switching `DB_CONNECTION` does not copy data. Keep a backup of any existing SQLite database and import its data into the migrated PostgreSQL schema before retiring SQLite. Treat stored transaction times as UTC only when that interpretation is known; PostgreSQL cannot recover a previously discarded offset.
+
+The test suite defaults to in-memory SQLite. To exercise PostgreSQL locally, create a separate test database; the test suite resets its schema:
+
+```bash
+docker compose exec -T postgres sh -c 'createdb --username "$POSTGRES_USER" kisiau_test'
+DB_CONNECTION=pgsql DB_DATABASE=kisiau_test vendor/bin/pest
 ```
 
 ## Accounts and transactions

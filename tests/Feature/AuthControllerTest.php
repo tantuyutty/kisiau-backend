@@ -2,8 +2,9 @@
 
 use App\Models\Account;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 uses(LazilyRefreshDatabase::class);
 
@@ -35,18 +36,17 @@ test('registers a user with one owned default account', function () {
 });
 
 test('returns 500 without registering the user if the default account insert fails', function () {
-    DB::unprepared("CREATE TEMP TRIGGER reject_default_account BEFORE INSERT ON accounts BEGIN SELECT RAISE(ABORT, 'Account insert failed'); END");
+    Account::factory()->create(['name' => '預設']);
+    Schema::table('accounts', function (Blueprint $table): void {
+        $table->unique('name');
+    });
 
-    try {
-        $response = $this->postJson('/api/v1/auth/register', [
-            'name' => '新使用者',
-            'email' => 'new@example.test',
-            'password' => 'register-password',
-            'password_confirmation' => 'register-password',
-        ]);
-    } finally {
-        DB::unprepared('DROP TRIGGER reject_default_account');
-    }
+    $response = $this->postJson('/api/v1/auth/register', [
+        'name' => '新使用者',
+        'email' => 'new@example.test',
+        'password' => 'register-password',
+        'password_confirmation' => 'register-password',
+    ]);
 
     $response->assertInternalServerError();
     $this->assertDatabaseMissing('users', ['email' => 'new@example.test']);
