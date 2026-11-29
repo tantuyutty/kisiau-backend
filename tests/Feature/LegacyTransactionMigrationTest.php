@@ -40,7 +40,7 @@ test('preserves historical transactions and allows new expenses after upgrading 
         'account_id' => $account->id,
         'amount' => '-1.25',
         'category' => 'food',
-        'occurred_at' => '2026-11-14 12:00:00',
+        'occurred_at' => '2026-11-14T12:00:00Z',
     ]);
     $response->assertCreated()->assertJsonPaths(['amount' => '-1.25', 'type' => 'expense']);
     $this->assertDatabaseHas('transactions', ['id' => $response->json('id'), 'amount' => '-1.25']);

@@ -57,11 +57,13 @@ Record an expense:
     "amount": "-125.50",
     "category": "food",
     "title": "午餐",
-    "occurred_at": "2026-11-13T12:00:00Z"
+    "occurred_at": "2026-11-13T12:00:00+08:00"
 }
 ```
 
-Without a destination account, positive amounts are income and negative amounts are expenses. Amounts must be nonzero and have at most two decimal places. Category is required for income and expenses. Title and description are optional. `occurred_at` must be a valid date and is returned as a UTC ISO 8601 timestamp. `type` is derived for responses (`income`, `expense`, or `transfer`), not accepted as a classification input or stored.
+Without a destination account, positive amounts are income and negative amounts are expenses. Amounts must be nonzero and have at most two decimal places. Category is required for income and expenses. Title and description are optional. `type` is derived for responses (`income`, `expense`, or `transfer`), not accepted as a classification input or stored.
+
+`occurred_at` must be an ISO 8601 timestamp with seconds and an explicit UTC offset: `YYYY-MM-DDTHH:mm:ss±HH:mm` or `YYYY-MM-DDTHH:mm:ssZ`. Invalid dates and timestamps without a time zone return `422`. The timestamp is converted to UTC before storage and returned in UTC, e.g. `2026-11-13T12:00:00+08:00` returns `2026-11-13T04:00:00.000000Z`.
 
 Record a transfer:
 

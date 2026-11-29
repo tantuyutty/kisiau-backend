@@ -18,7 +18,7 @@ test('creates an expense for the signed-in user account despite a supplied owner
         'description' => '便當',
         'amount' => $amount,
         'category' => 'food',
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'user_id' => $otherUser->id,
     ]);
 
@@ -57,7 +57,7 @@ test('creates income without optional fields and adds it to the account balance'
         'account_id' => $account->id,
         'amount' => $amount,
         'category' => 'salary',
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
     ]);
 
     $response->assertCreated()->assertJsonPaths([
@@ -81,12 +81,37 @@ test('creates income without optional fields and adds it to the account balance'
     'maximum amount' => ['9999999999999.99'],
 ]);
 
+test('stores the UTC instant from an explicit transaction time offset', function (string $occurredAt, string $storedAt, string $serializedAt) {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create();
+
+    $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
+        'account_id' => $account->id,
+        'amount' => '-125.50',
+        'category' => 'food',
+        'occurred_at' => $occurredAt,
+    ]);
+
+    $response->assertCreated()->assertJsonPath('occurred_at', $serializedAt);
+    $this->assertDatabaseHas('transactions', [
+        'id' => $response->json('id'),
+        'occurred_at' => $storedAt,
+    ]);
+})->with([
+    'positive offset crosses into the previous date' => [
+        '2026-11-13T00:30:00+08:00', '2026-11-12 16:30:00', '2026-11-12T16:30:00.000000Z',
+    ],
+    'negative offset with minutes crosses into the next date' => [
+        '2026-11-13T23:30:00-05:30', '2026-11-14 05:00:00', '2026-11-14T05:00:00.000000Z',
+    ],
+]);
+
 test('returns 401 without creating a transaction for a guest', function () {
     $response = $this->postJson('/api/v1/transactions', [
         'account_id' => 1,
         'category' => 'food',
         'amount' => '-125.50',
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
     ]);
 
     $response->assertUnauthorized();
@@ -101,7 +126,7 @@ test('returns 422 without creating a transaction when input is invalid', functio
         'account_id' => $account->id,
         'amount' => '-125.50',
         'category' => 'food',
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
     ], $attributes));
 
     $response->assertUnprocessable()->assertJsonValidationErrors($errors);
@@ -124,6 +149,9 @@ test('returns 422 without creating a transaction when input is invalid', functio
     'description exceeds column length' => [['description' => str_repeat('a', 256)], ['description']],
     'non-integer destination' => [['destination_account_id' => 'invalid'], ['destination_account_id']],
     'invalid occurrence date' => [['occurred_at' => 'not-a-date'], ['occurred_at']],
+    'impossible occurrence date' => [['occurred_at' => '2026-02-30T12:00:00+08:00'], ['occurred_at']],
+    'occurrence time without a UTC offset' => [['occurred_at' => '2026-11-13T12:00:00'], ['occurred_at']],
+    'occurrence time with an out-of-range UTC offset' => [['occurred_at' => '2026-11-13T12:00:00+24:00'], ['occurred_at']],
     'category exceeds column length' => [['category' => str_repeat('a', 256)], ['category']],
     'missing category without destination' => [['destination_account_id' => null, 'category' => null], ['category']],
     'positive transfer amount' => [['amount' => '25.50', 'destination_account_id' => 123], ['amount']],
@@ -137,7 +165,7 @@ test('transfers once between two accounts even when the source balance becomes n
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-150.25',
     ]);
 
@@ -168,7 +196,7 @@ test('returns 404 without writing either side when a transfer account belongs to
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-10.00',
     ], [$field => $foreignAccount->id]));
 
@@ -188,7 +216,7 @@ test('returns 404 without creating a transfer through an archived account', func
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-10.00',
     ], [$field => $archived->id]));
 
@@ -204,7 +232,7 @@ test('returns 404 without creating a transfer through a missing account', functi
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', array_replace([
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-10.00',
     ], [$field => 999999]));
 
@@ -219,7 +247,7 @@ test('returns 422 without creating a transfer to the same account', function () 
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $account->id,
         'destination_account_id' => $account->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-10.00',
     ]);
 
@@ -235,7 +263,7 @@ test('returns 422 without moving funds between different currencies', function (
     $response = $this->actingAs($user)->postJson('/api/v1/transactions', [
         'account_id' => $source->id,
         'destination_account_id' => $destination->id,
-        'occurred_at' => '2026-11-13 12:00:00',
+        'occurred_at' => '2026-11-13T12:00:00Z',
         'amount' => '-10.00',
     ]);
 

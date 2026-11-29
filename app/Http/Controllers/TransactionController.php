@@ -6,6 +6,7 @@ use App\Models\Transaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -55,7 +56,12 @@ class TransactionController extends Controller
                 Rule::when($request->filled('destination_account_id'), ['lt:0']),
             ],
             'category' => ['required_without:destination_account_id', 'nullable', 'string', 'max:255'],
-            'occurred_at' => ['required', 'date'],
+            'occurred_at' => [
+                'bail',
+                'required',
+                'date_format:'.DATE_RFC3339.',Y-m-d\TH:i:s\Z',
+                'regex:/(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z/',
+            ],
         ]);
 
         if ($validated['amount'] == 0) {
@@ -79,6 +85,8 @@ class TransactionController extends Controller
                 ]);
             }
         }
+
+        $validated['occurred_at'] = Date::parse($validated['occurred_at'])->utc();
 
         $transaction = $account->transactions()->create($validated);
 
