@@ -12,6 +12,13 @@ use Illuminate\Validation\ValidationException;
 
 class TransactionController extends Controller
 {
+    private const TIMESTAMP_RULES = [
+        'bail',
+        'required',
+        'date_format:'.DATE_RFC3339.',Y-m-d\TH:i:s\Z',
+        'regex:/(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z/',
+    ];
+
     /**
      * Display a listing of the resource.
      */
@@ -19,7 +26,18 @@ class TransactionController extends Controller
     {
         $validated = $request->validate([
             'account_id' => ['nullable', 'integer'],
+            'from' => ['sometimes', ...self::TIMESTAMP_RULES],
+            'to' => ['sometimes', ...self::TIMESTAMP_RULES],
         ]);
+
+        $from = isset($validated['from']) ? Date::parse($validated['from'])->utc() : null;
+        $to = isset($validated['to']) ? Date::parse($validated['to'])->utc() : null;
+
+        if ($from !== null && $to !== null && $to <= $from) {
+            throw ValidationException::withMessages([
+                'to' => 'The to field must be after from.',
+            ]);
+        }
 
         $accountId = isset($validated['account_id'])
             ? $request->user()->accounts()->findOrFail($validated['account_id'])->id
@@ -31,6 +49,8 @@ class TransactionController extends Controller
                 ->where(fn (Builder $accounts) => $accounts
                     ->where('account_id', $accountId)
                     ->orWhere('destination_account_id', $accountId)))
+            ->when($from !== null, fn (Builder $transactions) => $transactions->where('occurred_at', '>=', $from))
+            ->when($to !== null, fn (Builder $transactions) => $transactions->where('occurred_at', '<', $to))
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->get();
@@ -56,12 +76,7 @@ class TransactionController extends Controller
                 Rule::when($request->filled('destination_account_id'), ['lt:0']),
             ],
             'category' => ['required_without:destination_account_id', 'nullable', 'string', 'max:255'],
-            'occurred_at' => [
-                'bail',
-                'required',
-                'date_format:'.DATE_RFC3339.',Y-m-d\TH:i:s\Z',
-                'regex:/(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\z/',
-            ],
+            'occurred_at' => self::TIMESTAMP_RULES,
         ]);
 
         if ($validated['amount'] == 0) {

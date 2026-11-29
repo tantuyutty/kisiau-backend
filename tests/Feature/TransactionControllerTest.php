@@ -300,6 +300,63 @@ test('includes incoming and outgoing transfers when filtering by account', funct
     ]);
 });
 
+test('filters both transfer directions by account and UTC range with an exclusive end', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create();
+    $otherAccount = Account::factory()->for($user)->create();
+    $incoming = Transaction::factory()->for($otherAccount)->transferTo($account)->create(['occurred_at' => '2026-10-31 16:00:00']);
+    $outgoing = Transaction::factory()->for($account)->transferTo($otherAccount)->create(['occurred_at' => '2026-11-30 15:59:59']);
+    Transaction::factory()->for($otherAccount)->transferTo($account)->create(['occurred_at' => '2026-10-31 15:59:59']);
+    Transaction::factory()->for($account)->transferTo($otherAccount)->create(['occurred_at' => '2026-11-30 16:00:00']);
+    Transaction::factory()->for($otherAccount)->create(['occurred_at' => '2026-11-15 12:00:00']);
+
+    $response = $this->actingAs($user)->getJson('/api/v1/transactions?'.http_build_query([
+        'account_id' => $account->id,
+        'from' => '2026-11-01T00:00:00+08:00',
+        'to' => '2026-12-01T00:00:00+08:00',
+    ]));
+
+    $response->assertOk()->assertJsonCount(2)->assertJsonPaths([
+        '0.id' => $outgoing->id,
+        '1.id' => $incoming->id,
+    ]);
+});
+
+test('filters owned transactions when only one date bound is provided', function (string $bound, string $matchingTime, string $excludedTime) {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->create();
+    $matching = Transaction::factory()->for($account)->create(['occurred_at' => $matchingTime]);
+    Transaction::factory()->for($account)->create(['occurred_at' => $excludedTime]);
+    Transaction::factory()->create(['occurred_at' => $matchingTime]);
+
+    $response = $this->actingAs($user)->getJson('/api/v1/transactions?'.http_build_query([
+        $bound => '2026-11-01T00:00:00Z',
+    ]));
+
+    $response->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $matching->id);
+})->with([
+    'from includes the start' => ['from', '2026-11-01 00:00:00', '2026-10-31 23:59:59'],
+    'to excludes the end' => ['to', '2026-10-31 23:59:59', '2026-11-01 00:00:00'],
+]);
+
+test('returns 422 for an invalid transaction date range', function (array $query, string $field) {
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)->getJson('/api/v1/transactions?'.http_build_query($query));
+
+    $response->assertUnprocessable()->assertJsonValidationErrors($field);
+})->with([
+    'missing offset' => [['from' => '2026-11-01T00:00:00'], 'from'],
+    'invalid calendar date' => [['to' => '2026-11-31T00:00:00Z'], 'to'],
+    'empty bound' => [['to' => ''], 'to'],
+    'equal instants with different offsets' => [
+        ['from' => '2026-11-01T00:00:00Z', 'to' => '2026-11-01T08:00:00+08:00'], 'to',
+    ],
+    'end before start after offset conversion' => [
+        ['from' => '2026-11-01T01:00:00Z', 'to' => '2026-11-01T08:00:00+08:00'], 'to',
+    ],
+]);
+
 test('returns 404 instead of listing another user account transactions', function () {
     $user = User::factory()->create();
     $foreignAccount = Account::factory()->create();

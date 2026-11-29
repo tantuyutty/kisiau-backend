@@ -104,6 +104,10 @@ Transactions belong to accounts rather than storing a redundant `user_id`. Clien
 
 Use `/api/v1/transactions?account_id=2` to list an owned account's transactions, including both incoming and outgoing transfers. Account lists retain archived accounts and their historical balances.
 
+`GET /api/v1/transactions` also accepts the optional `from` (inclusive) and `to` (exclusive) query parameters. Either bound can be used on its own or combined with `account_id`. Both use the same ISO 8601 format as `occurred_at` and are converted to UTC before filtering. Invalid bounds, or `to` at or before `from`, return `422`.
+
+For November 2026 in Taipei, use `from=2026-11-01T00:00:00+08:00` and `to=2026-12-01T00:00:00+08:00`. URL-encode the parameters (in particular, `+` becomes `%2B`).
+
 For future schema changes, generate a new migration, implement its `up()` and `down()` methods, then run `migrate`:
 
 ```bash
