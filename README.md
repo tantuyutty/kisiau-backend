@@ -47,6 +47,9 @@ All endpoints below require authentication through Sanctum.
 | PATCH | `/api/v1/user/default-account` | Set or clear the signed-in user’s default account |
 | POST | `/api/v1/transactions` | Record income, an expense, or a transfer |
 | GET | `/api/v1/transactions` | List transactions belonging to owned accounts |
+| GET | `/api/v1/transactions/{transaction}` | Show an owned transaction |
+| PATCH | `/api/v1/transactions/{transaction}` | Update an owned transaction |
+| DELETE | `/api/v1/transactions/{transaction}` | Delete an owned transaction |
 
 Create an account:
 
@@ -107,6 +110,8 @@ Use `/api/v1/transactions?account_id=2` to list an owned account's transactions,
 `GET /api/v1/transactions` also accepts the optional `from` (inclusive) and `to` (exclusive) query parameters. Either bound can be used on its own or combined with `account_id`. Both use the same ISO 8601 format as `occurred_at` and are converted to UTC before filtering. Invalid bounds, or `to` at or before `from`, return `422`.
 
 For November 2026 in Taipei, use `from=2026-11-01T00:00:00+08:00` and `to=2026-12-01T00:00:00+08:00`. URL-encode the parameters (in particular, `+` becomes `%2B`).
+
+The transaction detail and update endpoints return `200` with the transaction. `PATCH` changes only submitted fields, and the resulting transaction must follow the same rules as a new one. To turn a transfer with no category into an expense, submit `destination_account_id: null` and a `category` together. `DELETE` permanently removes the transaction and returns `204` with no body; balances reflect the deletion automatically. All three endpoints return `404` for missing or foreign transactions.
 
 For future schema changes, generate a new migration, implement its `up()` and `down()` methods, then run `migrate`:
 

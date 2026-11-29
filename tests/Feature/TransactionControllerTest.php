@@ -372,3 +372,150 @@ test('returns 401 instead of listing transactions for a guest', function () {
 
     $response->assertUnauthorized();
 });
+
+test('shows an owned transaction from an archived account', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->for($user)->archived()->create();
+    $transaction = Transaction::factory()->for($account)->income()->create();
+
+    $response = $this->actingAs($user)->getJson('/api/v1/transactions/'.$transaction->id);
+
+    $response->assertOk()->assertJsonPaths([
+        'id' => $transaction->id,
+        'account_id' => $account->id,
+        'amount' => '100.00',
+        'type' => 'income',
+    ]);
+});
+
+test('returns 401 for guest requests to an individual transaction', function (string $method) {
+    $transaction = Transaction::factory()->create();
+
+    $response = $this->json($method, '/api/v1/transactions/'.$transaction->id, ['title' => 'changed']);
+
+    $response->assertUnauthorized();
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'title' => null]);
+})->with(['GET', 'PATCH', 'DELETE']);
+
+test('returns 404 for another user’s transaction without changing it', function (string $method) {
+    $user = User::factory()->create();
+    $transaction = Transaction::factory()->create();
+
+    $response = $this->actingAs($user)->json($method, '/api/v1/transactions/'.$transaction->id, ['title' => 'changed']);
+
+    $response->assertNotFound();
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'title' => null]);
+})->with(['GET', 'PATCH', 'DELETE']);
+
+test('updates only supplied fields and moves a transfer credit to the new destination', function () {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create();
+    $oldDestination = Account::factory()->for($user)->create();
+    $newDestination = Account::factory()->for($user)->create();
+    $transaction = Transaction::factory()->for($source)->transferTo($oldDestination)->create([
+        'title' => '保留標題',
+        'description' => '舊備註',
+    ]);
+
+    $response = $this->actingAs($user)->patchJson('/api/v1/transactions/'.$transaction->id, [
+        'destination_account_id' => (string) $newDestination->id,
+        'amount' => '-25.50',
+        'description' => null,
+        'occurred_at' => '2026-11-14T00:30:00+08:00',
+        'type' => 'income',
+    ]);
+
+    $response->assertOk()->assertJsonPaths([
+        'id' => $transaction->id,
+        'account_id' => $source->id,
+        'destination_account_id' => $newDestination->id,
+        'title' => '保留標題',
+        'description' => null,
+        'amount' => '-25.50',
+        'type' => 'transfer',
+        'occurred_at' => '2026-11-13T16:30:00.000000Z',
+    ]);
+    $this->assertDatabaseHas('transactions', [
+        'id' => $transaction->id,
+        'destination_account_id' => $newDestination->id,
+        'description' => null,
+        'amount' => '-25.50',
+        'occurred_at' => '2026-11-13 16:30:00',
+    ]);
+    expect($source->fresh()->balance)->toBe('-25.50');
+    expect($oldDestination->fresh()->balance)->toBe('0.00');
+    expect($newDestination->fresh()->balance)->toBe('25.50');
+});
+
+test('requires a category when removing a transfer destination and accepts it in the same patch', function () {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create();
+    $destination = Account::factory()->for($user)->create();
+    $transaction = Transaction::factory()->for($source)->transferTo($destination)->create();
+    $this->actingAs($user);
+
+    $this->patchJson('/api/v1/transactions/'.$transaction->id, ['destination_account_id' => null])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('category');
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'destination_account_id' => $destination->id]);
+
+    $this->patchJson('/api/v1/transactions/'.$transaction->id, ['destination_account_id' => null, 'category' => 'food'])
+        ->assertOk()
+        ->assertJsonPaths(['destination_account_id' => null, 'category' => 'food', 'amount' => '-100.00', 'type' => 'expense']);
+    expect($destination->fresh()->balance)->toBe('0.00');
+});
+
+test('returns 422 for a positive transfer amount even when the destination was not submitted', function () {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create();
+    $destination = Account::factory()->for($user)->create();
+    $transaction = Transaction::factory()->for($source)->transferTo($destination)->create();
+
+    $response = $this->actingAs($user)->patchJson('/api/v1/transactions/'.$transaction->id, ['amount' => '12.50']);
+
+    $response->assertUnprocessable()->assertJsonValidationErrors('amount');
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'amount' => '-100.00']);
+});
+
+test('returns 422 when a patched destination matches the unchanged source', function () {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create();
+    $transaction = Transaction::factory()->for($source)->create();
+
+    $response = $this->actingAs($user)->patchJson('/api/v1/transactions/'.$transaction->id, [
+        'destination_account_id' => (string) $source->id,
+    ]);
+
+    $response->assertUnprocessable()->assertInvalid(['destination_account_id' => 'Transfer accounts must be different.']);
+    $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'destination_account_id' => null]);
+});
+
+test('returns 404 when an update attempts to move a transaction to another user’s account', function (string $field) {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create();
+    $foreignAccount = Account::factory()->create();
+    $transaction = Transaction::factory()->for($source)->create();
+
+    $response = $this->actingAs($user)->patchJson('/api/v1/transactions/'.$transaction->id, [$field => $foreignAccount->id]);
+
+    $response->assertNotFound();
+    $this->assertDatabaseHas('transactions', [
+        'id' => $transaction->id,
+        'account_id' => $source->id,
+        'destination_account_id' => null,
+    ]);
+})->with(['account_id', 'destination_account_id']);
+
+test('deletes an owned transfer and removes its effect on both balances', function () {
+    $user = User::factory()->create();
+    $source = Account::factory()->for($user)->create(['opening_balance' => '50.00']);
+    $destination = Account::factory()->for($user)->create(['opening_balance' => '20.00']);
+    $transaction = Transaction::factory()->for($source)->transferTo($destination)->create();
+
+    $response = $this->actingAs($user)->deleteJson('/api/v1/transactions/'.$transaction->id);
+
+    $response->assertNoContent();
+    $this->assertModelMissing($transaction);
+    expect($source->fresh()->balance)->toBe('50.00');
+    expect($destination->fresh()->balance)->toBe('20.00');
+});

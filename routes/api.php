@@ -41,8 +41,13 @@ Route::prefix("v1")->group(function () {
         UpdateDefaultAccountController::class,
     )->middleware("auth:sanctum");
 
-    Route::controller(TransactionController::class)->group(function () {
-        Route::get("transactions", "index")->middleware("auth:sanctum");
-        Route::post("transactions", "store")->middleware("auth:sanctum");
-    });
+    Route::controller(TransactionController::class)
+        ->middleware('auth:sanctum')
+        ->group(function () {
+            Route::get('transactions', 'index');
+            Route::post('transactions', 'store');
+            Route::get('transactions/{transaction}', 'show')->whereNumber('transaction');
+            Route::patch('transactions/{transaction}', 'update')->whereNumber('transaction');
+            Route::delete('transactions/{transaction}', 'destroy')->whereNumber('transaction');
+        });
 });

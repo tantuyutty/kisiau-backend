@@ -6,7 +6,10 @@ use App\Models\Transaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -43,8 +46,7 @@ class TransactionController extends Controller
             ? $request->user()->accounts()->findOrFail($validated['account_id'])->id
             : null;
 
-        $transactions = Transaction::query()
-            ->whereHas('account', fn (Builder $accounts) => $accounts->whereBelongsTo($request->user()))
+        $transactions = $this->ownedTransactions($request)
             ->when($accountId !== null, fn (Builder $transactions) => $transactions
                 ->where(fn (Builder $accounts) => $accounts
                     ->where('account_id', $accountId)
@@ -63,9 +65,64 @@ class TransactionController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate([
+        $transaction = Transaction::query()->create($this->validateTransaction($request));
+
+        return response()->json($transaction->fresh(), 201);
+    }
+
+    /**
+     * Display the specified resource.
+     */
+    public function show(Request $request, string $transaction): JsonResponse
+    {
+        return response()->json($this->ownedTransactions($request)->findOrFail($transaction));
+    }
+
+    /**
+     * Update the specified resource in storage.
+     */
+    public function update(Request $request, string $transaction): JsonResponse
+    {
+        $updatedTransaction = DB::transaction(function () use ($request, $transaction): Transaction {
+            $ownedTransaction = $this->ownedTransactions($request)->lockForUpdate()->findOrFail($transaction);
+            $ownedTransaction->update($this->validateTransaction($request, $ownedTransaction));
+
+            return $ownedTransaction->refresh();
+        });
+
+        return response()->json($updatedTransaction);
+    }
+
+    /**
+     * Remove the specified resource from storage.
+     */
+    public function destroy(Request $request, string $transaction): Response
+    {
+        $this->ownedTransactions($request)->findOrFail($transaction)->delete();
+
+        return response()->noContent();
+    }
+
+    /**
+     * @return Builder<Transaction>
+     */
+    private function ownedTransactions(Request $request): Builder
+    {
+        return Transaction::query()
+            ->whereHas('account', fn (Builder $accounts) => $accounts->whereBelongsTo($request->user()));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateTransaction(Request $request, ?Transaction $transaction = null): array
+    {
+        $input = $request->all();
+        $data = $input + ($transaction?->only(['account_id', 'destination_account_id', 'amount', 'category']) ?? []);
+
+        $validated = Validator::make($data, [
             'account_id' => ['required', 'integer'],
-            'destination_account_id' => ['nullable', 'integer', 'different:account_id'],
+            'destination_account_id' => ['nullable', 'integer'],
             'title' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:255'],
             'amount' => [
@@ -73,15 +130,24 @@ class TransactionController extends Controller
                 'numeric',
                 'decimal:0,2',
                 'between:-9999999999999.99,9999999999999.99',
-                Rule::when($request->filled('destination_account_id'), ['lt:0']),
+                Rule::when(filled($data['destination_account_id'] ?? null), ['lt:0']),
             ],
             'category' => ['required_without:destination_account_id', 'nullable', 'string', 'max:255'],
-            'occurred_at' => self::TIMESTAMP_RULES,
-        ]);
+            'occurred_at' => $transaction === null ? self::TIMESTAMP_RULES : ['sometimes', ...self::TIMESTAMP_RULES],
+        ])->validate();
 
         if ($validated['amount'] == 0) {
             throw ValidationException::withMessages([
                 'amount' => 'The amount field must not be zero.',
+            ]);
+        }
+
+        if (
+            isset($validated['destination_account_id'])
+            && (int) $validated['destination_account_id'] === (int) $validated['account_id']
+        ) {
+            throw ValidationException::withMessages([
+                'destination_account_id' => 'Transfer accounts must be different.',
             ]);
         }
 
@@ -101,34 +167,10 @@ class TransactionController extends Controller
             }
         }
 
-        $validated['occurred_at'] = Date::parse($validated['occurred_at'])->utc();
+        if (isset($validated['occurred_at'])) {
+            $validated['occurred_at'] = Date::parse($validated['occurred_at'])->utc();
+        }
 
-        $transaction = $account->transactions()->create($validated);
-
-        return response()->json($transaction->fresh(), 201);
-    }
-
-    /**
-     * Display the specified resource.
-     */
-    public function show(Transaction $transaction)
-    {
-        //
-    }
-
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, Transaction $transaction)
-    {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(Transaction $transaction)
-    {
-        //
+        return array_intersect_key($validated, $input);
     }
 }
