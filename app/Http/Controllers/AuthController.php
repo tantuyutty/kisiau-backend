@@ -12,6 +12,9 @@ class AuthController extends Controller
 {
     public function login(Request $request): JsonResponse
     {
+        abort_unless($request->hasSession(), 403);
+        $session = $request->session();
+
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
@@ -23,7 +26,7 @@ class AuthController extends Controller
             ], 401);
         }
 
-        $request->session()->regenerate();
+        $session->regenerate();
 
         return response()->json([
             'user' => Auth::guard('web')->user(),
@@ -59,10 +62,13 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        abort_unless($request->hasSession(), 403);
+        $session = $request->session();
+
         Auth::guard('web')->logout();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $session->invalidate();
+        $session->regenerateToken();
 
         return response()->json([
             'message' => '已登出。',
