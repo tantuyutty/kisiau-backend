@@ -1,0 +1,13 @@
+.git
+**/.env
+**/.env.*
+**/auth.json
+node_modules
+vendor
+bootstrap/cache
+storage
+**/*.sqlite*
+public/build
+public/fonts-manifest.dev.json
+public/hot
+public/storage
