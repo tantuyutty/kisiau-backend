@@ -35,6 +35,18 @@ test('registers a user with one owned default account', function () {
     ]);
 });
 
+test('returns 422 with a Chinese message when the email is already registered', function () {
+    $user = User::factory()->create();
+
+    $this->postJson('/api/v1/auth/register', [
+        'name' => '新使用者',
+        'email' => $user->email,
+        'password' => 'register-password',
+        'password_confirmation' => 'register-password',
+    ])->assertUnprocessable()
+        ->assertInvalid(['email' => '此電子郵件已被使用。']);
+});
+
 test('returns 500 without registering the user if the default account insert fails', function () {
     Account::factory()->create(['name' => '預設']);
     Schema::table('accounts', function (Blueprint $table): void {
